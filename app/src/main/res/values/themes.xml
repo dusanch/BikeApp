@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!--
+      Základná téma aplikácie.
+      Rodič (parent) je zmenený na "Theme.AppCompat.DayNight.NoActionBar".
+      Táto téma je kompatibilná s AppCompatActivity a automaticky podporuje
+      denný aj nočný režim. "NoActionBar" znamená, že aplikácia nebude mať
+      predvolený horný panel (action bar), čo je pre našu aplikáciu v poriadku.
+    -->
+    <style name="Theme.GPS1" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <!-- Tu môžete v budúcnosti prispôsobiť farby, napr.: -->
+        <!-- <item name="colorPrimary">@color/purple_500</item> -->
+    </style>
+</resources>
