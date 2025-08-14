@@ -18,19 +18,34 @@ import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.MutableLiveData
 import com.dct.gps1.data.AppDatabase
+import com.dct.gps1.data.CalibratedPoint
 import com.dct.gps1.data.Track
 import com.dct.gps1.data.TrackPoint
-import com.google.android.gms.location.*
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import java.util.concurrent.TimeUnit
+import org.json.JSONObject
+import java.net.URL
 
 class TrackingService : Service(), SensorEventListener {
+
+    // Maximálna nepresnosť GPS v metroch, aby sme považovali polohu za "presnú"
+    private val REQUIRED_ACCURACY_METERS = 25.0f
+
+    // Okruh v metroch, v ktorom hľadáme uložený kalibračný bod
+    private val CALIBRATION_RADIUS_METERS = 50.0f
+
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var fusedLocationClient: FusedLocationProviderClient
@@ -40,9 +55,14 @@ class TrackingService : Service(), SensorEventListener {
     private val binder = LocalBinder()
     private val db by lazy { AppDatabase.getDatabase(this) }
     private val trackDao by lazy { db.trackDao() }
+
     private lateinit var speedKalmanFilter: KalmanFilter
 
     // Premenné pre tlakomer
+    private var isAltitudeCalibrated = false
+    private var currentCalibratedAltitude: Double? = null
+    private var initialAltitude: Double? = null
+
     private lateinit var sensorManager: SensorManager
     private var pressureSensor: Sensor? = null
     private var lastPressureValue: Float? = null
@@ -64,13 +84,15 @@ class TrackingService : Service(), SensorEventListener {
     private var isPaused = false
     private var stationarySinceTimestamp: Long = 0L
 
+    enum class AltitudeSensorType { GPS, BAROMETER }
+
     companion object {
         val isRecording = MutableLiveData<Boolean>()
         val isPausedLive = MutableLiveData<Boolean>() // Nové LiveData pre stav pauzy
         val currentSpeed = MutableLiveData<Float>()
         val distance = MutableLiveData<Float>()
         val avgSpeed = MutableLiveData<Float>()
-        val altitude = MutableLiveData<Int>()
+        val altitude = MutableLiveData<Float>()
         val ascent = MutableLiveData<Float>()
         val movingTime = MutableLiveData<Long>()
         val maxSpeedLive = MutableLiveData<Float>()
@@ -80,6 +102,8 @@ class TrackingService : Service(), SensorEventListener {
 
         const val ACTION_START_OR_RESUME_SERVICE = "ACTION_START_OR_RESUME_SERVICE"
         const val ACTION_STOP_SERVICE = "ACTION_STOP_SERVICE"
+
+        val altitudeSensorType = MutableLiveData<AltitudeSensorType>()
     }
 
     override fun onCreate() {
@@ -91,6 +115,14 @@ class TrackingService : Service(), SensorEventListener {
         pressureSensor = sensorManager.getDefaultSensor(Sensor.TYPE_PRESSURE)
         isRecording.postValue(false)
         isPausedLive.postValue(false)
+
+        // Detekcia senzora a nastavenie LiveData
+        if (pressureSensor != null) {
+            altitudeSensorType.postValue(AltitudeSensorType.BAROMETER)
+        } else {
+            altitudeSensorType.postValue(AltitudeSensorType.GPS)
+        }
+
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -102,6 +134,7 @@ class TrackingService : Service(), SensorEventListener {
                         isRecording.postValue(true)
                     }
                 }
+
                 ACTION_STOP_SERVICE -> {
                     stopService()
                 }
@@ -113,9 +146,14 @@ class TrackingService : Service(), SensorEventListener {
     private fun startForegroundService() {
         startNewTrack()
 
-        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notificationManager =
+            getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel("tracking_channel", "Tracking", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(
+                "tracking_channel",
+                "Tracking",
+                NotificationManager.IMPORTANCE_LOW
+            )
             notificationManager.createNotificationChannel(channel)
         }
 
@@ -151,6 +189,8 @@ class TrackingService : Service(), SensorEventListener {
         val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000)
             .build()
 
+        Log.d("AltitudeCalibration", "startLocationUpdates")
+
         locationCallback = object : LocationCallback() {
             override fun onLocationResult(locationResult: LocationResult) {
                 locationResult.lastLocation?.let { location ->
@@ -158,7 +198,11 @@ class TrackingService : Service(), SensorEventListener {
                 }
             }
         }
-        fusedLocationClient.requestLocationUpdates(locationRequest, locationCallback, Looper.getMainLooper())
+        fusedLocationClient.requestLocationUpdates(
+            locationRequest,
+            locationCallback,
+            Looper.getMainLooper()
+        )
     }
 
     @SuppressLint("MissingPermission")
@@ -185,16 +229,18 @@ class TrackingService : Service(), SensorEventListener {
     }
 
     private fun stopLocationUpdates() {
-        if(::locationCallback.isInitialized) {
+        if (::locationCallback.isInitialized) {
             fusedLocationClient.removeLocationUpdates(locationCallback)
         }
     }
 
     private fun processNewLocation(location: Location) {
         // Inicializácia pre barometrické meranie, ak ešte nebola vykonaná
-        if (isRecording.value == true && initialAltitudeFromGps == null && location.hasAltitude()) {
-            initialAltitudeFromGps = location.altitude
-            initialPressure = lastPressureValue
+        if (isRecording.value == true && !isAltitudeCalibrated && location.accuracy < REQUIRED_ACCURACY_METERS) {
+            isAltitudeCalibrated = true // Označíme, že sme sa pokúsili o kalibráciu (aj keď zlyhá)
+            serviceScope.launch {
+                calibrateAltitude(location)
+            }
         }
 
         val speedKmh = if (location.hasSpeed()) location.speed * 3.6f else 0.0f
@@ -211,6 +257,7 @@ class TrackingService : Service(), SensorEventListener {
             stationarySinceTimestamp = 0L
             isPaused = false
         }
+
         isPausedLive.postValue(isPaused)
 
         if (isRecording.value == true) {
@@ -226,27 +273,113 @@ class TrackingService : Service(), SensorEventListener {
                 speedKalmanFilter.reset()
             }
 
+            //Log.d("AltitudeCalibration", "currentSpeed: $finalSpeed ")
+            //Log.d("AltitudeCalibration", "distance: $totalDistance ")
+            //Log.d("AltitudeCalibration", "movingtime: $movingTimeInMillis ")
+            //Log.d("AltitudeCalibration", "maxSpeedLive: $maxSpeed ")
+            //Log.d("AltitudeCalibration", "paused1: " + isPausedLive.toString() + " ")
+            //Log.d("AltitudeCalibration", "paused2: " + isPaused.toString() + " ")
+            // altitude
+            Log.d("AltitudeCalibration", "altitude: " + location.altitude.toFloat() + " ")
+            //Log.d("AltitudeCalibration", "altitudeHistory: " + altitudeHistory + " ")
+
             currentSpeed.postValue(finalSpeed)
             distance.postValue(totalDistance)
-            altitude.postValue(location.altitude.toInt())
+            altitude.postValue(location.altitude.toFloat())
             ascent.postValue(totalAscent)
             movingTime.postValue(movingTimeInMillis)
             maxSpeedLive.postValue(maxSpeed)
             altitudeHistoryLive.postValue(ArrayList(altitudeHistory))
 
             if (movingTimeInMillis > 0) {
-                val avgSpeedKmh = (totalDistance / (movingTimeInMillis / 1000.0)) * 3.6
+                val avgSpeedKmh = (totalDistance / (movingTimeInMillis / 1000000.0)) * 3.6
                 avgSpeed.postValue(avgSpeedKmh.toFloat())
             } else {
                 avgSpeed.postValue(0f)
             }
         } else {
             currentSpeed.postValue(speedKmh)
-            altitude.postValue(location.altitude.toInt())
+            altitude.postValue(location.altitude.toFloat())
         }
 
         accuracy.postValue(location.accuracy.toInt())
     }
+
+    /*
+    val url = URL("https://api.mapy.cz/v1/elevation?lang=cs&positions=${location.longitude}%2C${location.latitude}&apikey=W6-jQRO3QaJLM1P8ar0pAgKcsnTXACUL_WfxNSMu0Qc")
+    val response = url.readText()
+    Log.d("AltitudeCalibration: ", "https://api.mapy.cz/v1/elevation?lang=cs&positions=${location.longitude}%2C${location.latitude}&apikey=W6-jQRO3QaJLM1P8ar0pAgKcsnTXACUL_WfxNSMu0Qc")
+     */
+
+
+    private suspend fun calibrateAltitude(location: Location) {
+        Log.d(
+            "AltitudeCalibration",
+            "Hľadám bod v cache v okruhu $CALIBRATION_RADIUS_METERS metrov..."
+        )
+        val cachedPoints = trackDao.getAllCalibratedPoints()
+        val nearestPoint = cachedPoints.minByOrNull {
+            val pointLocation = Location("").apply {
+                latitude = it.latitude
+                longitude = it.longitude
+            }
+            location.distanceTo(pointLocation)
+        }
+
+        if (nearestPoint != null) {
+            val pointLocation = Location("").apply {
+                latitude = nearestPoint.latitude
+                longitude = nearestPoint.longitude
+            }
+            if (location.distanceTo(pointLocation) < CALIBRATION_RADIUS_METERS) {
+                currentCalibratedAltitude = nearestPoint.elevation
+                Log.d(
+                    "AltitudeCalibration",
+                    "Nájdený bod v cache! Používam výšku: $currentCalibratedAltitude m"
+                )
+                return
+            }
+        }
+
+        Log.d("AltitudeCalibration", "Bod v cache nenájdený. Volám externé API...")
+        try {
+            val url =
+                URL("https://api.example.com/elevation?lat=${location.latitude}&lon=${location.longitude}") // TODO: Nahraďte URL
+            val response = url.readText()
+            Log.d("AltitudeCalibration", "Odpoveď zo servera: $response")
+
+            val json = JSONObject(response)
+            val items = json.getJSONArray("items")
+            if (items.length() > 0) {
+                val firstItem = items.getJSONObject(0)
+                val elevation = firstItem.getDouble("elevation")
+
+                currentCalibratedAltitude = elevation
+                Log.d("AltitudeCalibration", "Získaná výška z API: $elevation m")
+
+                val newPoint = CalibratedPoint(
+                    latitude = location.latitude,
+                    longitude = location.longitude,
+                    elevation = elevation
+                )
+                trackDao.insertCalibratedPoint(newPoint)
+                Log.d("AltitudeCalibration", "Nový bod uložený do cache.")
+            } else {
+                throw Exception("Empty items array")
+            }
+
+        } catch (e: Exception) {
+            Log.e("AltitudeCalibration", "Chyba pri volaní API: ${e.message}")
+            if (location.hasAltitude()) {
+                currentCalibratedAltitude = location.altitude
+                Log.w(
+                    "AltitudeCalibration",
+                    "API zlyhalo. Používam záložnú výšku z GPS: $currentCalibratedAltitude m"
+                )
+            }
+        }
+    }
+
 
     private fun startNewTrack() {
         serviceScope.launch {
@@ -288,24 +421,43 @@ class TrackingService : Service(), SensorEventListener {
             movingTimeInMillis += currentLocation.time - it.time
         }
 
-        if (pressureSensor == null) { // Záložná metóda cez GPS
-            if (lastLocation != null && currentLocation.hasAltitude() && lastLocation!!.hasAltitude()) {
-                val altitudeDifference = currentLocation.altitude - lastLocation!!.altitude
-                if (altitudeDifference > 0) {
-                    totalAscent += altitudeDifference.toFloat()
-                }
+        // --- VÝPOČET STÚPANIA ---
+        if (pressureSensor != null && lastPressureValue != null && initialAltitude != null) {
+            // Metóda 1: Presné meranie pomocou tlakomeru
+            val currentAltitude = SensorManager.getAltitude(
+                SensorManager.PRESSURE_STANDARD_ATMOSPHERE,
+                lastPressureValue!!
+            )
+            val previousAltitude = SensorManager.getAltitude(
+                SensorManager.PRESSURE_STANDARD_ATMOSPHERE,
+                this.lastPressureValue!!
+            ) // Potrebujeme predchádzajúci tlak
+            val altitudeChange = currentAltitude - previousAltitude
+            if (altitudeChange > 0) {
+                totalAscent += altitudeChange
+            }
+        } else if (lastLocation != null && currentLocation.hasAltitude() && lastLocation!!.hasAltitude()) {
+            // Metóda 2: Záložné meranie pomocou GPS
+            val altitudeDifference = currentLocation.altitude - lastLocation!!.altitude
+            Log.d("AltitudeCalibration", "altitude2: " + altitudeDifference.toFloat() + " ")
+
+            if (altitudeDifference > 0.1 && altitudeDifference < 2) {
+                totalAscent += altitudeDifference.toFloat()
             }
         }
 
-        if (currentLocation.hasAltitude()) {
-            altitudeHistory.add(currentLocation.altitude.toFloat())
-        }
         lastLocation = currentLocation
     }
 
     private fun saveTrackPoint(location: Location) {
         currentTrackId?.let { trackId ->
-            val trackPoint = TrackPoint(trackId = trackId, latitude = location.latitude, longitude = location.longitude, altitude = location.altitude, speed = location.speed)
+            val trackPoint = TrackPoint(
+                trackId = trackId,
+                latitude = location.latitude,
+                longitude = location.longitude,
+                altitude = location.altitude,
+                speed = location.speed
+            )
             serviceScope.launch {
                 trackDao.insertTrackPoint(trackPoint)
             }
@@ -315,8 +467,16 @@ class TrackingService : Service(), SensorEventListener {
     override fun onSensorChanged(event: SensorEvent?) {
         if (event?.sensor?.type == Sensor.TYPE_PRESSURE) {
             val currentPressure = event.values[0]
-            if (isRecording.value == true && !isPaused && initialPressure != null) {
-                val altitudeChange = SensorManager.getAltitude(initialPressure!!, currentPressure)
+            if (isRecording.value == true && lastPressureValue != null && currentCalibratedAltitude != null) {
+                val altitudeChange = SensorManager.getAltitude(
+                    currentPressure,
+                    lastPressureValue!!
+                ) - SensorManager.getAltitude(currentPressure, currentPressure)
+
+                // Aktualizácia kalibrovanej výšky
+                currentCalibratedAltitude = currentCalibratedAltitude!! + altitudeChange
+
+                // Pridanie do celkového stúpania
                 if (altitudeChange > 0) {
                     totalAscent += altitudeChange
                 }

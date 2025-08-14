@@ -6,12 +6,11 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.util.AttributeSet
 import android.view.View
-import kotlin.math.max
 
 class ElevationChartView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
-    // Premenná, ktorú si môžete upraviť podľa potreby
-    private val BAR_WIDTH = 15f // Pevná šírka jedného stĺpca v pixeloch
+    // Premenná na nastavenie maximálnej výšky grafu (napr. 0.95f = 95%)
+    private val MAX_CHART_HEIGHT_PERCENTAGE = 0.95f
 
     private val altitudes = mutableListOf<Float>()
     private val barPaint = Paint().apply {
@@ -34,36 +33,35 @@ class ElevationChartView(context: Context, attrs: AttributeSet?) : View(context,
         // Vykreslenie pozadia
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), backgroundPaint)
 
-        if (altitudes.isEmpty() || width == 0) {
-            return // Ak nemáme dáta alebo šírku, nič nekreslíme
+        if (altitudes.isEmpty()) {
+            return // Ak nemáme dáta, nič nekreslíme
         }
 
-        // Vypočítame, koľko stĺpcov sa zmestí na obrazovku
-        val maxBarsThatFit = (width / BAR_WIDTH).toInt()
+        val maxAltitude = altitudes.maxOrNull() ?: 0f
+        val minAltitude = altitudes.minOrNull() ?: 0f
+        val altitudeRange = maxAltitude - minAltitude
 
-        // Zoberieme len posledné dáta, ktoré sa zmestia
-        val relevantAltitudes = if (altitudes.size > maxBarsThatFit) {
-            altitudes.subList(altitudes.size - maxBarsThatFit, altitudes.size)
-        } else {
-            altitudes
-        }
+        val barWidth = if (altitudes.size > 0) width.toFloat() / altitudes.size else 0f
 
-        if (relevantAltitudes.isEmpty()) return
+        // Vypočítame si reálnu výšku plochy pre kreslenie grafu
+        val chartDrawableHeight = height * MAX_CHART_HEIGHT_PERCENTAGE
+        // Vypočítame si odsadenie zhora, aby graf nezačínal úplne na hrane
+        val topOffset = height * (1 - MAX_CHART_HEIGHT_PERCENTAGE)
 
-        val maxAltitude = relevantAltitudes.maxOrNull() ?: 0f
-        val minAltitude = relevantAltitudes.minOrNull() ?: 0f
-        val altitudeRange = max(1f, maxAltitude - minAltitude) // Zabezpečíme, aby sme nedelili nulou
+        for (i in altitudes.indices) {
+            val currentAltitude = altitudes[i]
 
-        for (i in relevantAltitudes.indices) {
-            val currentAltitude = relevantAltitudes[i]
+            // Normalizácia výšky stĺpca, aby sa zmestil do zobrazenia
+            val normalizedHeight = if (altitudeRange > 0) {
+                (currentAltitude - minAltitude) / altitudeRange
+            } else {
+                0.5f // Ak je výška stále rovnaká, kreslíme stĺpce do polovice
+            }
 
-            // Normalizácia výšky stĺpca podľa viditeľných dát
-            val normalizedHeight = (currentAltitude - minAltitude) / altitudeRange
-
-            val barHeight = normalizedHeight * height
-            val top = height - barHeight
-            val left = i * BAR_WIDTH
-            val right = left + BAR_WIDTH
+            val barHeight = normalizedHeight * chartDrawableHeight
+            val top = topOffset + (chartDrawableHeight - barHeight)
+            val left = i * barWidth
+            val right = left + barWidth
             val bottom = height.toFloat()
 
             canvas.drawRect(left, top, right, bottom, barPaint)

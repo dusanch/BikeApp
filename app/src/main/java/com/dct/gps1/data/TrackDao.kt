@@ -29,4 +29,10 @@ interface TrackDao {
 
     @Delete
     suspend fun deleteTrack(track: Track)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCalibratedPoint(point: CalibratedPoint)
+
+    @Query("SELECT * FROM calibrated_points")
+    suspend fun getAllCalibratedPoints(): List<CalibratedPoint>
 }

@@ -5,24 +5,28 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#000000"
-    android:padding="16dp"
+    android:padding="6dp"
     tools:context=".MainActivity">
 
     <TextView
-        android:id="@+id/tvSpeed"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:background="@drawable/lcd_background"
-        android:fontFamily="@font/ds_digital"
-        android:gravity="center"
-        android:padding="8dp"
-        android:text="0"
-        android:textColor="@android:color/black"
-        android:textSize="150sp"
-        app:layout_constraintBottom_toTopOf="@+id/guideline"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
+    android:id="@+id/tvSpeed"
+    android:layout_width="0dp"
+    android:layout_height="0dp"
+    android:background="@drawable/lcd_background"
+    android:fontFamily="@font/ds_digital"
+    android:gravity="center"
+    android:padding="8dp"
+    android:text="0"
+    android:textColor="@android:color/black"
+    android:includeFontPadding="false"
+    android:autoSizeTextType="uniform"
+    android:autoSizeMinTextSize="48sp"
+    android:autoSizeMaxTextSize="200sp"
+    android:autoSizeStepGranularity="2sp"
+    app:layout_constraintTop_toTopOf="parent"
+    app:layout_constraintStart_toStartOf="parent"
+    app:layout_constraintEnd_toEndOf="parent"
+    app:layout_constraintBottom_toTopOf="@+id/guideline" />
 
     <TextView
         android:id="@+id/tvSpeedUnit"
@@ -48,8 +52,8 @@
         android:id="@+id/distanceContainer"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:layout_marginEnd="8dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="2dp"
         android:background="@drawable/lcd_background"
         android:gravity="center_horizontal"
         android:orientation="vertical"
@@ -81,7 +85,7 @@
         android:id="@+id/avgSpeedContainer"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginStart="8dp"
+        android:layout_marginStart="2dp"
         android:background="@drawable/lcd_background"
         android:gravity="center_horizontal"
         android:orientation="vertical"
@@ -114,8 +118,8 @@
         android:id="@+id/altitudeContainer"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:layout_marginEnd="8dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="2dp"
         android:background="@drawable/lcd_background"
         android:gravity="center_horizontal"
         android:orientation="vertical"
@@ -143,19 +147,24 @@
             android:textSize="42sp" />
     </LinearLayout>
 
+    <FrameLayout
+    android:id="@+id/ascentContainer"
+    android:layout_width="0dp"
+    android:layout_height="0dp"
+    android:layout_marginStart="2dp"
+    android:background="@drawable/lcd_background"
+    android:paddingVertical="4dp"
+    app:layout_constraintTop_toTopOf="@+id/altitudeContainer"
+    app:layout_constraintBottom_toBottomOf="@+id/altitudeContainer"
+    app:layout_constraintStart_toEndOf="@+id/altitudeContainer"
+    app:layout_constraintEnd_toEndOf="parent">
+
+    <!-- obsah uložený vertikálne -->
     <LinearLayout
-        android:id="@+id/ascentContainer"
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:layout_marginStart="8dp"
-        android:background="@drawable/lcd_background"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
         android:gravity="center_horizontal"
-        android:orientation="vertical"
-        android:paddingVertical="4dp"
-        app:layout_constraintBottom_toBottomOf="@+id/altitudeContainer"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toEndOf="@+id/altitudeContainer"
-        app:layout_constraintTop_toTopOf="@+id/altitudeContainer">
+        android:orientation="vertical">
 
         <TextView
             android:id="@+id/tvAscentLabel"
@@ -176,12 +185,23 @@
             android:textSize="42sp" />
     </LinearLayout>
 
+    <!-- prekrytý indikátor v pravom hornom rohu -->
+    <View
+        android:id="@+id/altitudeSourceIndicator"
+        android:layout_width="14dp"
+        android:layout_height="14dp"
+        android:layout_gravity="end|top"
+        android:layout_margin="6dp"
+        android:background="@drawable/indicator_red"
+        tools:background="@drawable/indicator_green"/>
+</FrameLayout>
+
     <LinearLayout
         android:id="@+id/movingTimeContainer"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:layout_marginEnd="8dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="2dp"
         android:background="@drawable/lcd_background"
         android:gravity="center_horizontal"
         android:orientation="vertical"
@@ -213,7 +233,7 @@
         android:id="@+id/maxSpeedContainer"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginStart="8dp"
+        android:layout_marginStart="2dp"
         android:background="@drawable/lcd_background"
         android:gravity="center_horizontal"
         android:orientation="vertical"
@@ -246,8 +266,8 @@
         android:id="@+id/accuracyContainer"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:layout_marginEnd="8dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="2dp"
         android:background="@drawable/lcd_background"
         android:gravity="center_horizontal"
         android:orientation="vertical"
@@ -279,7 +299,7 @@
         android:id="@+id/satellitesContainer"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginStart="8dp"
+        android:layout_marginStart="2dp"
         android:background="@drawable/lcd_background"
         android:gravity="center_horizontal"
         android:orientation="vertical"
@@ -314,6 +334,8 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
         android:layout_marginEnd="8dp"
+        android:background="@drawable/lcd_button_background"
+        android:fontFamily="sans-serif"
         android:text="Štart"
         android:textSize="20sp"
         app:layout_constraintEnd_toStartOf="@+id/btnHistory"
@@ -325,12 +347,14 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="8dp"
+        android:background="@drawable/lcd_button_background"
+        android:fontFamily="sans-serif"
         android:text="Trasy"
         android:textSize="20sp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toEndOf="@+id/btnStartStop"
         app:layout_constraintTop_toTopOf="@+id/btnStartStop" />
-        
+
     <View
         android:id="@+id/recordingIndicator"
         android:layout_width="16dp"
@@ -342,15 +366,20 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="@+id/btnStartStop"
         tools:visibility="visible" />
+        
+        
 
     <com.dct.gps1.ElevationChartView
         android:id="@+id/elevationChart"
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:layout_marginTop="16dp"
+        android:minHeight="120dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@+id/btnStartStop" />
         
+    
+
 </androidx.constraintlayout.widget.ConstraintLayout>

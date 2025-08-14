@@ -20,6 +20,8 @@ class MainActivity : AppCompatActivity() {
     private val REQUEST_CODE_LOCATION_PERMISSION = 1
     private val REQUEST_CODE_NOTIFICATION_PERMISSION = 2
 
+    private lateinit var altitudeSourceIndicator: View
+
     // UI prvky
     private lateinit var tvSpeed: TextView
     private lateinit var tvAccuracy: TextView
@@ -56,6 +58,8 @@ class MainActivity : AppCompatActivity() {
         tvMaxSpeed = findViewById(R.id.tvMaxSpeedValue)
         elevationChart = findViewById(R.id.elevationChart)
         btnHistory = findViewById(R.id.btnHistory)
+        altitudeSourceIndicator = findViewById(R.id.altitudeSourceIndicator)
+
 
         btnStartStop.setOnClickListener {
             toggleService()
@@ -88,19 +92,20 @@ class MainActivity : AppCompatActivity() {
             updateButtonUI()
         }
         TrackingService.currentSpeed.observe(this) {
-            tvSpeed.text = String.format(Locale.getDefault(), "%.0f", maxOf(0f, it))
+            tvSpeed.text = String.format(Locale.US, "%.2f", maxOf(0f, it))
         }
         TrackingService.distance.observe(this) {
-            tvDistance.text = String.format(Locale.US, "%.1f", it / 1000f)
+            tvDistance.text = String.format(Locale.US, "%.3f", it / 1000f)
         }
         TrackingService.avgSpeed.observe(this) {
-            tvAvgSpeed.text = String.format(Locale.US, "%.1f", it / 1000f)
+            tvAvgSpeed.text = String.format(Locale.US, "%.2f", it / 1000f)
         }
         TrackingService.altitude.observe(this) {
-            tvAltitude.text = "$it"
+            tvAltitude.text = String.format(Locale.US, "%.2f", it / 1f)
         }
         TrackingService.ascent.observe(this) {
-            tvAscent.text = "${it.toInt()}"
+            // tvAscent.text = "${it.toFloat()}"
+            tvAscent.text = String.format(Locale.US, "%.2f", it.toFloat())
         }
         TrackingService.movingTime.observe(this) {
             val minutes = TimeUnit.MILLISECONDS.toMinutes(it)
@@ -119,22 +124,37 @@ class MainActivity : AppCompatActivity() {
         TrackingService.satellites.observe(this) {
             tvSatellites.text = it
         }
+        TrackingService.altitudeSensorType.observe(this) { sensorType ->
+            when (sensorType) {
+                TrackingService.AltitudeSensorType.BAROMETER -> {
+                    altitudeSourceIndicator.setBackgroundResource(R.drawable.indicator_green)
+                }
+                TrackingService.AltitudeSensorType.GPS -> {
+                    altitudeSourceIndicator.setBackgroundResource(R.drawable.indicator_red)
+                }
+                null -> {
+                    altitudeSourceIndicator.visibility = View.GONE
+                }
+            }
+        }
     }
 
     private fun updateButtonUI() {
         if (isRecording) {
-            btnStartStop.text = "Stop"
-            recordingIndicator.visibility = View.VISIBLE
             if (isPaused) {
-                btnStartStop.setBackgroundColor(Color.parseColor("#FFA500")) // Oranžová
-                recordingIndicator.setBackgroundColor(Color.parseColor("#FFA500"))
+                btnStartStop.text = "Paused"
+                btnStartStop.setBackgroundResource(R.drawable.lcd_button_background_paused)
+                btnStartStop.setTextColor(Color.WHITE)
             } else {
-                btnStartStop.setBackgroundColor(Color.RED)
-                recordingIndicator.setBackgroundColor(Color.RED)
+                btnStartStop.text = "Stop"
+                btnStartStop.setBackgroundResource(R.drawable.lcd_button_background_stop)
+                btnStartStop.setTextColor(Color.WHITE)
+                recordingIndicator.visibility = View.VISIBLE
             }
         } else {
             btnStartStop.text = "Štart"
-            btnStartStop.setBackgroundColor(Color.parseColor("#FF6200EE"))
+            btnStartStop.setBackgroundResource(R.drawable.lcd_button_background)
+            btnStartStop.setTextColor(Color.BLACK)
             recordingIndicator.visibility = View.GONE
         }
     }
